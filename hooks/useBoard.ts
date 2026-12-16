@@ -312,35 +312,83 @@ updateLocalBoard(boardId, (b) => ({
     }, "Task created");
   }
 
-  async function editCard(
-    listId: string,
-    cardId: string,
-    changes: Partial<Omit<Task, "id">>
+  
+async function editCard(
+  listId: string,
+  cardId: string,
+  changes: Partial<Omit<Task, "id">>
+): Promise<void> {
+  if (!board) {
+    throw new Error("No active board selected.");
+  }
+
+  const boardId = board.id;
+  const updates = { ...changes };
+
+  // Validate title
+  if (updates.title !== undefined) {
+    updates.title = updates.title.trim();
+
+    if (!updates.title) {
+      throw new Error("Task title is required.");
+    }
+
+    if (updates.title.length > 120) {
+      throw new Error("Task title is too long.");
+    }
+  }
+
+  // Validate description
+  if (updates.description !== undefined) {
+    updates.description = updates.description.trim();
+
+    if (updates.description.length > 2000) {
+      throw new Error("Description is too long.");
+    }
+  }
+
+  // Validate priority
+  if (
+    updates.priority !== undefined &&
+    !["low", "medium", "high"].includes(updates.priority)
   ) {
-    if (!board) return;
+    throw new Error("Invalid task priority.");
+  }
 
-    const boardId = board.id;
+  let saved = false;
 
-    await runOperation(async () => {
-      await db.updateCard(cardId, changes);
+  await runOperation(async () => {
+    // Save changes to Supabase
+    await db.updateCard(cardId, updates);
 
-      updateLocalBoard(boardId, (b) => ({
-        ...b,
-        lists: b.lists.map((list) =>
-          list.id === listId
-            ? {
+    // Update local board state
+    updateLocalBoard(boardId, (b) => ({
+      ...b,
+      lists: b.lists.map((list) =>
+        list.id === listId
+          ? {
               ...list,
               cards: list.cards.map((card) =>
                 card.id === cardId
-                  ? { ...card, ...changes }
+                  ? { ...card, ...updates }
                   : card
               ),
             }
-            : list
-        ),
-      }));
-    }, "Task updated");
+          : list
+      ),
+    }));
+
+    saved = true;
+  }, "Task updated");
+
+  // Keep modal open if saving fails
+  if (!saved) {
+    throw new Error(
+      "Unable to save task. Please try again."
+    );
   }
+}
+
 
   async function deleteCard(
     listId: string,
