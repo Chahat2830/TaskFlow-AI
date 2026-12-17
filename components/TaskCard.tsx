@@ -16,7 +16,6 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
 import TaskEditModal from "@/components/modals/TaskEditModal";
-
 import type { Task } from "@/types";
 
 // ==========================================
@@ -60,15 +59,15 @@ export default function TaskCard({
   const [isEditing, setIsEditing] = useState(false);
   const [today, setToday] = useState("");
 
-  // Calculate the current local date after mounting.
-  // Avoids unstable Date values during prerendering.
+  // ========================================
+  // Current Date
+  // ========================================
 
   useEffect(() => {
-    const updateDate = () => {
+    function updateDate() {
       const now = new Date();
 
       const year = now.getFullYear();
-
       const month = String(
         now.getMonth() + 1
       ).padStart(2, "0");
@@ -78,7 +77,7 @@ export default function TaskCard({
       ).padStart(2, "0");
 
       setToday(`${year}-${month}-${day}`);
-    };
+    }
 
     updateDate();
 
@@ -98,17 +97,32 @@ export default function TaskCard({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
   } = useSortable({
-    id: task.id,
-    disabled: overlay || isEditing,
+    id: overlay ? `overlay-${task.id}` : task.id,
+
+    disabled: {
+      draggable: overlay || isEditing,
+      droppable: overlay,
+    },
+
+    data: {
+      type: "card",
+    },
   });
 
   const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
+    transform: overlay
+      ? undefined
+      : CSS.Transform.toString(transform),
+
+    transition: overlay
+      ? undefined
+      : transition,
+
     opacity: isDragging && !overlay ? 0.3 : 1,
   };
 
@@ -130,7 +144,7 @@ export default function TaskCard({
     : "";
 
   // ========================================
-  // Task Actions
+  // Save Task
   // ========================================
 
   async function handleSave(
@@ -138,11 +152,26 @@ export default function TaskCard({
     updates: Partial<Omit<Task, "id">>
   ) {
     if (!onEdit) {
-      throw new Error("Task editing is unavailable.");
+      throw new Error(
+        "Task editing is unavailable."
+      );
     }
 
-    await onEdit(taskId, updates);
+    try {
+      await onEdit(taskId, updates);
+    } catch (error) {
+      console.error(
+        "[TASK] Update failed:",
+        error
+      );
+
+      throw error;
+    }
   }
+
+  // ========================================
+  // Delete Task
+  // ========================================
 
   function handleDelete() {
     if (!onDelete) return;
@@ -151,25 +180,40 @@ export default function TaskCard({
       `Delete "${task.title}"?`
     );
 
-    if (confirmed) {
-      onDelete(task.id);
-    }
+    if (!confirmed) return;
+
+    onDelete(task.id);
   }
 
   // ========================================
-  // Card UI
+  // Task Card UI
   // ========================================
 
   return (
     <>
       <article
-        ref={setNodeRef}
+        ref={overlay ? undefined : setNodeRef}
+        onPointerDown={(event) => {
+  if (!overlay && !isEditing) {
+    listeners?.onPointerDown?.(event);
+  }
+}}
         style={style}
-        className={`group relative rounded-xl border bg-white p-4 shadow-sm transition-shadow hover:shadow-md ${
-          overlay
-            ? "rotate-2 border-violet-300 shadow-xl"
-            : "border-gray-200"
-        }`}
+        className={`
+          group relative rounded-xl border bg-white
+          p-4 shadow-sm transition-shadow
+          hover:shadow-md
+          ${
+            overlay
+              ? "pointer-events-none rotate-2 border-violet-300 shadow-xl"
+              : "touch-none select-none cursor-grab border-gray-200 active:cursor-grabbing"
+          }
+          ${
+            isDragging
+              ? "border-violet-400"
+              : ""
+          }
+        `}
       >
         {/* Card Header */}
 
@@ -181,11 +225,24 @@ export default function TaskCard({
 
             {!overlay && (
               <button
+                ref={setActivatorNodeRef}
                 type="button"
                 {...attributes}
-                {...listeners}
+                onKeyDown={(event) => {
+  if (!overlay && !isEditing) {
+    listeners?.onKeyDown?.(event);
+  }
+}}
+                disabled={isEditing}
                 aria-label={`Drag ${task.title}`}
-                className="touch-none cursor-grab rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-violet-600 active:cursor-grabbing"
+                title="Drag to move task or press Space"
+                className="
+                  touch-none cursor-grab rounded p-1
+                  text-gray-400 transition
+                  hover:bg-violet-50
+                  hover:text-violet-600
+                  active:cursor-grabbing
+                "
               >
                 <GripVertical size={17} />
               </button>
@@ -194,7 +251,11 @@ export default function TaskCard({
             {/* Priority Badge */}
 
             <span
-              className={`rounded-md px-2 py-1 text-[11px] font-medium capitalize ${priorityStyles[priority]}`}
+              className={`
+                rounded-md px-2 py-1
+                text-[11px] font-medium capitalize
+                ${priorityStyles[priority]}
+              `}
             >
               {priority} priority
             </span>
@@ -203,19 +264,34 @@ export default function TaskCard({
           {/* Action Buttons */}
 
           {!overlay && (
-            <div className="flex shrink-0 items-center gap-1">
+            <div
+              className="flex shrink-0 items-center gap-1"
+              onPointerDown={(event) =>
+                event.stopPropagation()
+              }
+            >
+              {/* Edit Button */}
 
               {onEdit && (
                 <button
                   type="button"
-                  onClick={() => setIsEditing(true)}
+                  onClick={() =>
+                    setIsEditing(true)
+                  }
                   title="Edit task"
                   aria-label={`Edit ${task.title}`}
-                  className="rounded-md p-1.5 text-gray-400 transition hover:bg-violet-50 hover:text-violet-600"
+                  className="
+                    cursor-pointer rounded-md p-1.5
+                    text-gray-400 transition
+                    hover:bg-violet-50
+                    hover:text-violet-600
+                  "
                 >
                   <Pencil size={15} />
                 </button>
               )}
+
+              {/* Delete Button */}
 
               {onDelete && (
                 <button
@@ -223,7 +299,12 @@ export default function TaskCard({
                   onClick={handleDelete}
                   title="Delete task"
                   aria-label={`Delete ${task.title}`}
-                  className="rounded-md p-1.5 text-gray-400 transition hover:bg-red-50 hover:text-red-600"
+                  className="
+                    cursor-pointer rounded-md p-1.5
+                    text-gray-400 transition
+                    hover:bg-red-50
+                    hover:text-red-600
+                  "
                 >
                   <Trash2 size={15} />
                 </button>
@@ -234,14 +315,24 @@ export default function TaskCard({
 
         {/* Task Title */}
 
-        <h3 className="break-words text-sm font-semibold leading-relaxed text-gray-900">
+        <h3
+          className="
+            break-words text-sm font-semibold
+            leading-relaxed text-gray-900
+          "
+        >
           {task.title}
         </h3>
 
         {/* Task Description */}
 
         {task.description && (
-          <p className="mt-2 line-clamp-3 break-words text-xs leading-relaxed text-gray-500">
+          <p
+            className="
+              mt-2 line-clamp-3 break-words
+              text-xs leading-relaxed text-gray-500
+            "
+          >
             {task.description}
           </p>
         )}
@@ -249,26 +340,42 @@ export default function TaskCard({
         {/* Task Due Date */}
 
         {task.dueDate && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
-
+          <div
+            className="
+              mt-3 flex flex-wrap items-center
+              gap-2 border-t border-gray-100 pt-3
+            "
+          >
             <div
-              className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium ${
-                isOverdue
-                  ? "bg-red-50 text-red-600"
-                  : "bg-gray-100 text-gray-600"
-              }`}
+              className={`
+                flex items-center gap-1.5 rounded-md
+                px-2 py-1 text-xs font-medium
+                ${
+                  isOverdue
+                    ? "bg-red-50 text-red-600"
+                    : "bg-gray-100 text-gray-600"
+                }
+              `}
             >
               <CalendarDays size={14} />
+
               {formattedDate}
             </div>
 
+            {/* Overdue Indicator */}
+
             {isOverdue && (
-              <span className="flex items-center gap-1 text-[11px] font-medium text-red-600">
+              <span
+                className="
+                  flex items-center gap-1
+                  text-[11px] font-medium text-red-600
+                "
+              >
                 <AlertCircle size={13} />
+
                 Overdue
               </span>
             )}
-
           </div>
         )}
       </article>
